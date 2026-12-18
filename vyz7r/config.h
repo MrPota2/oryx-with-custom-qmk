@@ -4,7 +4,7 @@
 #define CHORDAL_HOLD
 
 #define USB_SUSPEND_WAKEUP_DELAY 0
-#define SERIAL_NUMBER "vyz7r/x9QqJo"
+#define SERIAL_NUMBER "vyz7r/6aeVzr"
 #define LAYER_STATE_8BIT
 #define COMBO_COUNT 1
 
