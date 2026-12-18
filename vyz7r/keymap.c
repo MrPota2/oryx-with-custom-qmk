@@ -388,8 +388,8 @@ bool get_hold_on_other_key_press(uint16_t keycode, keyrecord_t *record) {
         case SFT_T(KC_D):
         case CTL_T(KC_F):
         case ALT_T(KC_S):
-        case LT(2, KC_A):
-        case LT(3, KC_SPC):
+        case LT(3, KC_A):
+        case LT(4, KC_SPC):
 
         case RSFT_T(KC_J):
         case RCTL_T(KC_H):
@@ -405,8 +405,16 @@ bool get_hold_on_other_key_press(uint16_t keycode, keyrecord_t *record) {
 // Same-hand chords that should settle as a hold immediately,
 // overriding Chordal Hold's default "same hand = tap" rule.
 static bool force_chordal_hold(uint16_t tap_hold_keycode, uint16_t other_keycode) {
-    // L (hold -> layer 1) + "." (-> * on layer 1)
-    return tap_hold_keycode == LT(1, KC_L) && other_keycode == DUAL_FUNC_0;
+    if (tap_hold_keycode != LT(1, KC_L)) {
+        return false;
+    }
+    switch (other_keycode) {
+        case NRW_DOT:            // "." -> * on layer 1
+        case MT(MOD_RALT, KC_K): // K   -> MO(2) (special2) on layer 1
+            return true;
+        default:
+            return false;
+    }
 }
 
 bool get_chordal_hold(uint16_t tap_hold_keycode, keyrecord_t *tap_hold_record,
