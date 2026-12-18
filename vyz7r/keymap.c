@@ -165,7 +165,9 @@ bool rgb_matrix_indicators_user(void) {
 
 
 
+bool process_record_custom(uint16_t keycode, keyrecord_t *record);
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+  if (!process_record_custom(keycode, record)) return false;
   switch (keycode) {
   case QK_MODS ... QK_MODS_MAX:
     // Mouse and consumer keys (volume, media) with modifiers work inconsistently across operating systems,
@@ -252,23 +254,76 @@ bool get_hold_on_other_key_press(uint16_t keycode, keyrecord_t *record) {
 
 // Same-hand chords that should settle as a hold immediately,
 // overriding Chordal Hold's default "same hand = tap" rule.
-static bool force_chordal_hold(uint16_t tap_hold_keycode, uint16_t other_keycode) {
-    if (tap_hold_keycode != LT(1, KC_L)) {
-        return false;
+#define K_THEN_L_MIN_HOLD_MS 100
+
+static bool force_chordal_hold(uint16_t tap_hold_keycode, keyrecord_t *tap_hold_record,
+                               uint16_t other_keycode, keyrecord_t *other_record) {
+    if (tap_hold_keycode == LT(1, KC_L)) {
+        switch (other_keycode) {
+            case NRW_DOT:            // "." -> * on layer 1
+            case MT(MOD_RALT, KC_K): // K   -> MO(2) (special2) on layer 1
+                return true;
+            default:
+                return false;
+        }
     }
-    switch (other_keycode) {
-        case NRW_DOT:            // "." -> * on layer 1
-        case MT(MOD_RALT, KC_K): // K   -> MO(2) (special2) on layer 1
-            return true;
-        default:
-            return false;
+    // K held, then L -> special2 (see process_record_custom). Only when K has
+    // been down a moment first, so fast "kl" rolls (klar, klokke) still type.
+    if (tap_hold_keycode == MT(MOD_RALT, KC_K) && other_keycode == LT(1, KC_L)) {
+        return TIMER_DIFF_16(other_record->event.time, tap_hold_record->event.time) >= K_THEN_L_MIN_HOLD_MS;
     }
+    return false;
 }
 
 bool get_chordal_hold(uint16_t tap_hold_keycode, keyrecord_t *tap_hold_record,
                       uint16_t other_keycode, keyrecord_t *other_record) {
-    if (force_chordal_hold(tap_hold_keycode, other_keycode)) {
+    if (force_chordal_hold(tap_hold_keycode, tap_hold_record, other_keycode, other_record)) {
         return true;
     }
     return get_chordal_hold_default(tap_hold_record, other_record);
+}
+
+// K (hold) then L (hold) -> special2, mirroring L then K.
+// K's Right Alt is held back until the next key shows it isn't L,
+// so AltGr never leaks into the special2 symbols.
+static bool k_hold_pending = false; // K is held as hold, RALT not sent yet
+static bool k_ralt_active  = false; // RALT sent for K's hold
+static bool kl_special2    = false; // special2 turned on by K then L
+
+bool process_record_custom(uint16_t keycode, keyrecord_t *record) {
+    if (keycode == MT(MOD_RALT, KC_K) && record->tap.count == 0) {
+        if (record->event.pressed) {
+            k_hold_pending = true;
+        } else {
+            if (k_ralt_active) {
+                unregister_mods(MOD_BIT(KC_RALT));
+            }
+            if (kl_special2) {
+                layer_off(2);
+            }
+            k_hold_pending = k_ralt_active = kl_special2 = false;
+        }
+        return false;
+    }
+
+    if (kl_special2 && keycode == LT(1, KC_L) && !record->event.pressed) {
+        layer_off(2); // letting go of L leaves special2, like L then K
+        kl_special2 = false;
+    }
+
+    if (k_hold_pending && record->event.pressed) {
+        k_hold_pending = false;
+        if (keycode == LT(1, KC_L)) {
+            if (record->tap.count == 0) {
+                layer_on(2); // L's hold still turns on layer 1 underneath
+                kl_special2 = true;
+            } else {
+                tap_code(KC_K); // L was only tapped: type "kl"
+            }
+            return true;
+        }
+        register_mods(MOD_BIT(KC_RALT));
+        k_ralt_active = true;
+    }
+    return true;
 }
